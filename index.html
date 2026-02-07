@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>麦加在哪儿 - 实时朝向指南针</title>
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #f4f4f9;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: #333;
+        }
+
+        .container {
+            text-align: center;
+            padding: 20px;
+        }
+
+        h1 { margin-bottom: 10px; color: #2c3e50; }
+
+        /* 指南针容器 */
+        .compass {
+            position: relative;
+            width: 300px;
+            height: 300px;
+            border-radius: 50%;
+            border: 10px solid #2c3e50;
+            margin: 30px auto;
+            background: #fff;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        /* 麦加指向箭头 */
+        .arrow {
+            position: absolute;
+            width: 10px;
+            height: 120px;
+            background: #e74c3c;
+            left: 50%;
+            bottom: 50%;
+            transform-origin: bottom center;
+            transform: translateX(-50%) rotate(0deg);
+            border-radius: 5px;
+            z-index: 2;
+        }
+
+        /* 装饰用的箭头尖端 */
+        .arrow::after {
+            content: '';
+            position: absolute;
+            top: -15px;
+            left: -10px;
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-bottom: 20px solid #e74c3c;
+        }
+
+        /* 北极参考线 */
+        .north {
+            position: absolute;
+            width: 2px;
+            height: 100%;
+            left: 50%;
+            top: 0;
+            background: #ddd;
+            transform: translateX(-50%);
+        }
+
+        .info { font-size: 14px; margin-top: 10px; line-height: 1.6; }
+        .status { color: #7f8c8d; font-style: italic; }
+        
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            background: #27ae60;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>麦加在哪儿</h1>
+        <div class="status" id="status">正在获取位置...</div>
+        
+        <div class="compass">
+            <div class="north"></div>
+            <div class="arrow" id="arrow"></div>
+        </div>
+
+        <div class="info">
+            <p id="coordinates">经度: -- | 纬度: --</p>
+            <p id="qibla-angle">麦加方位角: --</p>
+        </div>
+
+        <button id="start-btn">开启指南针</button>
+    </div>
+
+    <script>
+        const makkah = { lat: 21.4225, lng: 39.8262 };
+        let userCoords = null;
+        let qiblaAngle = 0;
+
+        const arrow = document.getElementById('arrow');
+        const statusText = document.getElementById('status');
+        const coordText = document.getElementById('coordinates');
+        const angleText = document.getElementById('qibla-angle');
+        const startBtn = document.getElementById('start-btn');
+
+        // 计算麦加相对于当前位置的方位角 (大圆路径)
+        function calculateQibla(lat, lng) {
+            const phiK = makkah.lat * Math.PI / 180;
+            const lambdaK = makkah.lng * Math.PI / 180;
+            const phi = lat * Math.PI / 180;
+            const lambda = lng * Math.PI / 180;
+
+            const y = Math.sin(lambdaK - lambda);
+            const x = Math.cos(phi) * Math.tan(phiK) - Math.sin(phi) * Math.cos(lambdaK - lambda);
+            let angle = Math.atan2(y, x) * 180 / Math.PI;
+            
+            return (angle + 360) % 360;
+        }
+
+        // 获取位置
+        function getLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(position => {
+                    userCoords = {
+                        lat: position.coords.latitude,
+                        lng: position.coords.longitude
+                    };
+                    qiblaAngle = calculateQibla(userCoords.lat, userCoords.lng);
+                    
+                    statusText.innerText = "位置已锁定";
+                    coordText.innerText = `经度: ${userCoords.lng.toFixed(2)} | 纬度: ${userCoords.lat.toFixed(2)}`;
+                    angleText.innerText = `麦加相对于正北的方向: ${qiblaAngle.toFixed(2)}°`;
+                }, err => {
+                    statusText.innerText = "无法获取位置，请检查权限";
+                });
+            }
+        }
+
+        // 处理手机旋转
+        function handleOrientation(event) {
+            let heading = 0;
+            
+            if (event.webkitCompassHeading) {
+                // iOS 设备
+                heading = event.webkitCompassHeading;
+            } else if (event.alpha) {
+                // Android 设备 (部分浏览器可能需要校准)
+                heading = 360 - event.alpha;
+            }
+
+            // 最终箭头旋转角度 = 麦加方位角 - 手机当前朝向
+            const finalRotation = qiblaAngle - heading;
+            arrow.style.transform = `translateX(-50%) rotate(${finalRotation}deg)`;
+        }
+
+        // 按钮点击：请求 iOS 权限并启动
+        startBtn.addEventListener('click', () => {
+            getLocation();
+
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                // iOS 13+ 需要显式权限
+                DeviceOrientationEvent.requestPermission()
+                    .then(permissionState => {
+                        if (permissionState === 'granted') {
+                            window.addEventListener('deviceorientation', handleOrientation, true);
+                            startBtn.style.display = 'none';
+                        }
+                    })
+                    .catch(console.error);
+            } else {
+                // 非 iOS 或 旧版设备
+                window.addEventListener('deviceorientation', handleOrientation, true);
+                startBtn.style.display = 'none';
+            }
+        });
+    </script>
+</body>
+</html>
